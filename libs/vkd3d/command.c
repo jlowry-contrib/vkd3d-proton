@@ -13536,11 +13536,51 @@ static void d3d12_command_list_barrier_batch_init(struct d3d12_command_list_barr
     batch->vk_memory_barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
 }
 
+static VkAccessFlags2 vk_access_flags_fixup_ray_query(const struct d3d12_device *device,
+        VkPipelineStageFlags2 stages, VkAccessFlags2 access)
+{
+    const VkPipelineStageFlags2 ray_query_stages = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+            VK_PIPELINE_STAGE_2_TESSELLATION_CONTROL_SHADER_BIT |
+            VK_PIPELINE_STAGE_2_TESSELLATION_EVALUATION_SHADER_BIT |
+            VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT |
+            VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT |
+            VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT |
+            VK_PIPELINE_STAGE_2_PRE_RASTERIZATION_SHADERS_BIT |
+            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+
+    /* VUID 06256. Without ray queries, RTAS reads cannot be combined with normal shader stages.
+     * Stages are merged, so fall back to the generic read access, which is allowed for any stage. */
+    if ((access & VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR) && (stages & ray_query_stages) &&
+            !device->device_info.ray_query_features.rayQuery)
+    {
+        access &= ~VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+        access |= VK_ACCESS_2_MEMORY_READ_BIT;
+    }
+
+    return access;
+}
+
 static void d3d12_command_list_barrier_batch_end(struct d3d12_command_list *list,
         struct d3d12_command_list_barrier_batch *batch)
 {
     const struct vkd3d_vk_device_procs *vk_procs = &list->device->vk_procs;
     VkDependencyInfo dep_info;
+    uint32_t i;
+
+    batch->vk_memory_barrier.srcAccessMask = vk_access_flags_fixup_ray_query(list->device,
+            batch->vk_memory_barrier.srcStageMask, batch->vk_memory_barrier.srcAccessMask);
+    batch->vk_memory_barrier.dstAccessMask = vk_access_flags_fixup_ray_query(list->device,
+            batch->vk_memory_barrier.dstStageMask, batch->vk_memory_barrier.dstAccessMask);
+
+    for (i = 0; i < batch->image_barrier_count; i++)
+    {
+        VkImageMemoryBarrier2 *barrier = &batch->vk_image_barriers[i];
+        barrier->srcAccessMask = vk_access_flags_fixup_ray_query(list->device,
+                barrier->srcStageMask, barrier->srcAccessMask);
+        barrier->dstAccessMask = vk_access_flags_fixup_ray_query(list->device,
+                barrier->dstStageMask, barrier->dstAccessMask);
+    }
 
     memset(&dep_info, 0, sizeof(dep_info));
     dep_info.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
