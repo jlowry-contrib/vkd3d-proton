@@ -91,6 +91,7 @@ decl_test(test_fragment_coords);
 decl_test(test_fractional_viewports);
 decl_test(test_negative_viewports);
 decl_test(test_scissor);
+decl_test(test_scissor_outside_viewport);
 decl_test(test_draw_depth_no_ps);
 decl_test(test_draw_depth_only);
 decl_test(test_draw_uav_only);

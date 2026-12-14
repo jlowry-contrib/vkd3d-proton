@@ -628,6 +628,77 @@ void test_scissor(void)
     destroy_test_context(&context);
 }
 
+void test_scissor_outside_viewport(void)
+{
+    ID3D12GraphicsCommandList *command_list;
+    struct test_context_desc desc;
+    struct test_context context;
+    struct resource_readback rb;
+    ID3D12CommandQueue *queue;
+    D3D12_VIEWPORT viewport;
+    unsigned int color, i;
+    RECT scissor_rect;
+
+#include "shaders/command/headers/scissor.h"
+
+    static const float red[] = {1.0f, 0.0f, 0.0f, 1.0f};
+
+    static const struct
+    {
+        unsigned int x, y;
+        unsigned int color;
+    }
+    tests[] =
+    {
+        {240, 180, 0xff0000ff}, /* Only inside the scissor rect. */
+        {320, 240, 0xff00ff00},
+        {479, 359, 0xff00ff00},
+        {480, 300, 0xff0000ff}, /* Only inside the viewport. */
+        {639, 300, 0xff0000ff},
+        {400, 360, 0xff0000ff},
+        {400, 479, 0xff0000ff},
+    };
+
+    memset(&desc, 0, sizeof(desc));
+    desc.rt_width = 640;
+    desc.rt_height = 480;
+    desc.ps = &scissor_dxbc;
+    if (!init_test_context(&context, &desc))
+        return;
+    command_list = context.list;
+    queue = context.queue;
+
+    /* The scissor rect begins before the viewport, and ends inside of it. */
+    set_rect(&scissor_rect, 160, 120, 480, 360);
+    set_viewport(&viewport, 320.0f, 240.0f, 320.0f, 240.0f, 0.0f, 1.0f);
+
+    ID3D12GraphicsCommandList_ClearRenderTargetView(command_list, context.rtv, red, 0, NULL);
+
+    ID3D12GraphicsCommandList_OMSetRenderTargets(command_list, 1, &context.rtv, false, NULL);
+    ID3D12GraphicsCommandList_SetGraphicsRootSignature(command_list, context.root_signature);
+    ID3D12GraphicsCommandList_SetPipelineState(command_list, context.pipeline_state);
+    ID3D12GraphicsCommandList_IASetPrimitiveTopology(command_list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ID3D12GraphicsCommandList_RSSetViewports(command_list, 1, &viewport);
+    ID3D12GraphicsCommandList_RSSetScissorRects(command_list, 1, &scissor_rect);
+    ID3D12GraphicsCommandList_DrawInstanced(command_list, 3, 1, 0, 0);
+
+    transition_resource_state(command_list, context.render_target,
+            D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
+
+    get_texture_readback_with_command_list(context.render_target, 0, &rb, queue, command_list);
+    for (i = 0; i < ARRAY_SIZE(tests); i++)
+    {
+        vkd3d_test_set_context("Test %u", i);
+        color = get_readback_uint(&rb, tests[i].x, tests[i].y, 0);
+        ok(compare_color(color, tests[i].color, 1), "Got unexpected color 0x%08x at (%u, %u).\n",
+                color, tests[i].x, tests[i].y);
+    }
+    vkd3d_test_set_context(NULL);
+    release_resource_readback(&rb);
+
+    destroy_test_context(&context);
+}
+
 void test_draw_depth_no_ps(void)
 {
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pso_desc;

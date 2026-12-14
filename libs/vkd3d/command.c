@@ -8451,12 +8451,16 @@ static void d3d12_command_list_update_dynamic_state(struct d3d12_command_list *l
             bottom_right.y = min((int)max_fb_extent.height, (int)max(0.0f,
                 max(viewport->y, viewport->y + viewport->height)));
 
+            /* Clamping the offset must not move the far edges of the scissor rect. */
+            bottom_right.x = min(bottom_right.x, scissor->offset.x + (int)scissor->extent.width);
+            bottom_right.y = min(bottom_right.y, scissor->offset.y + (int)scissor->extent.height);
+
             bottom_right.x = max(bottom_right.x, top_left.x);
             bottom_right.y = max(bottom_right.y, top_left.y);
 
             clamped_scissors[i].offset = top_left;
-            clamped_scissors[i].extent.width = min(scissor->extent.width, (uint32_t)(bottom_right.x - top_left.x));
-            clamped_scissors[i].extent.height = min(scissor->extent.height, (uint32_t)(bottom_right.y - top_left.y));
+            clamped_scissors[i].extent.width = bottom_right.x - top_left.x;
+            clamped_scissors[i].extent.height = bottom_right.y - top_left.y;
         }
 
         VK_CALL(vkCmdSetScissorWithCount(list->cmd.vk_command_buffer, num_bound_viewports, clamped_scissors));
